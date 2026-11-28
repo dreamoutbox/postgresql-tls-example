@@ -1,52 +1,53 @@
-# PostgreSQL 18 TLS Example with Docker Compose
+# PostgreSQL 18 TLS & mTLS Examples with Docker Compose
 
-A minimal setup running PostgreSQL 18 (`postgres:18-alpine`) with strict TLS 1.3, local mounted configuration files, and scripts to generate certificates, manage the container, and test TLS enforcement with `psql`.
+Two side-by-side PostgreSQL 18 (`postgres:18-alpine`) services using TLS 1.3, local mounted configuration files, and shared shell helpers:
+
+1. `postgres` (Server TLS + `scram-sha-256`, default port `5432`): `config/`, `scripts/`, `certs/`
+2. `postgres_mtls` (Mutual TLS + `cert` auth, default port `5434`): `config_mtls/`, `scripts_mtls/`, `certs_mtls/`
 
 ## Project Layout
 
-- `docker-compose.yml` — PostgreSQL 18 service mounting local configs, certs, and a persistent `pgdata` volume at `/var/lib/postgresql`.
-- `config/postgresql.conf` — Server configuration enabling `ssl = on`, `TLSv1.3` minimum protocol, `scram-sha-256`, and `log_connections = on`.
-- `config/pg_hba.conf` — HBA rules requiring `hostssl` with `scram-sha-256` and rejecting `hostnossl` on all TCP interfaces.
-- `scripts/container-entrypoint.sh` — Copies mounted certs inside the container with `postgres:postgres` ownership and `0600` key permissions before starting PostgreSQL.
-- `scripts/generate-certs.sh` — Generates a local ECDSA P-256 CA and a CA-signed server certificate with SANs (`localhost`, `postgres`, `127.0.0.1`, `::1`).
-- `scripts/start.sh` — Validates certs exist and starts the container (`up -d --wait`).
-- `scripts/stop.sh` — Stops the container (`--clean` also removes the `pgdata` volume).
-- `scripts/test-tls.sh` — Tests `psql` with `sslmode=verify-full` (expects `TLSv1.3`) and `sslmode=disable` (expects rejection).
+- `docker-compose.yml` — Defines `postgres` and `postgres_mtls` with persistent volumes (`pgdata`, `pgdata_mtls`) mounted at `/var/lib/postgresql`.
+- `script_shared/` — Shared container entrypoint (`container-entrypoint.sh`), environment/validation (`common.sh`), OpenSSL CA/server/client cert helpers (`certs.sh`), per-service Compose lifecycle (`compose.sh`), and `psql` test assertions (`test_helpers.sh`).
+- `config/` & `scripts/` — Server-TLS config (`hostssl ... scram-sha-256`) and scripts.
+- `config_mtls/` & `scripts_mtls/` — Mutual-TLS config (`hostssl ... cert`) and scripts.
 
 ## Usage
 
-1. Optionally copy `.env.example` to `.env` to customize credentials or port:
+Optionally copy `.env.example` to `.env` to customize ports or credentials:
 
-   ```bash
-   cp .env.example .env
-   ```
+```bash
+cp .env.example .env
+```
 
-2. Generate the local CA and server certificates (saved in `certs/`, git-ignored):
+### Server TLS (`postgres` on port 5432)
 
-   ```bash
-   ./scripts/generate-certs.sh
-   ```
+```bash
+./scripts/generate-certs.sh
+./scripts/start.sh
+./scripts/test-tls.sh
+./scripts/stop.sh
+```
 
-3. Start PostgreSQL 18:
+### Mutual TLS (`postgres_mtls` on port 5434)
 
-   ```bash
-   ./scripts/start.sh
-   ```
+```bash
+./scripts_mtls/generate-certs.sh
+./scripts_mtls/start.sh
+./scripts_mtls/test-tls.sh
+./scripts_mtls/stop.sh
+```
 
-4. Run the TLS verification script:
+Inspect active config inside either container:
 
-   ```bash
-   ./scripts/test-tls.sh
-   ```
+```bash
+docker compose exec -T postgres psql -U postgres -d appdb -c "SHOW config_file; SHOW hba_file; SHOW ssl; SHOW ssl_min_protocol_version;"
+docker compose exec -T postgres_mtls psql -U postgres -d appdb -c "SHOW config_file; SHOW hba_file; SHOW ssl; SHOW ssl_ca_file; SHOW ssl_min_protocol_version;"
+```
 
-5. Inspect the active server configuration inside the container:
+## TLS vs. mTLS Config Differences
 
-   ```bash
-   docker compose exec -T postgres psql -U postgres -d appdb -c "SHOW config_file; SHOW hba_file; SHOW ssl; SHOW ssl_min_protocol_version;"
-   ```
-
-6. Stop the server (add `--clean` to remove the `pgdata` volume):
-
-   ```bash
-   ./scripts/stop.sh
-   ```
+- `config/postgresql.conf` and `config_mtls/postgresql.conf` have identical key-value settings. `ssl_ca_file` is unused in server-only TLS (where the client verifies the server via `sslrootcert`) and is only required in mTLS so PostgreSQL can verify incoming client certificates.
+- The behavioral difference between TLS and mTLS is in `pg_hba.conf`:
+  - `config/pg_hba.conf` uses `hostssl ... scram-sha-256` (TLS encryption + password authentication).
+  - `config_mtls/pg_hba.conf` uses `hostssl ... cert` (validates the client certificate against `ssl_ca_file` and matches its `CN` to the database username).

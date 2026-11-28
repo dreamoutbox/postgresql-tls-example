@@ -11,8 +11,31 @@ services:
       - ./config/postgresql.conf:/etc/postgresql/postgresql.conf:ro
       - ./config/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
       - ./certs:/etc/postgresql/certs-src:ro
-      - ./scripts/container-entrypoint.sh:/usr/local/bin/container-entrypoint.sh:ro
+      - ./script_shared/container-entrypoint.sh:/usr/local/bin/container-entrypoint.sh:ro
       - pgdata:/var/lib/postgresql
+    entrypoint: [ "/usr/local/bin/container-entrypoint.sh" ]
+    command: [ "postgres", "-c", "config_file=/etc/postgresql/postgresql.conf" ]
+    healthcheck:
+      test: [ "CMD", "pg_isready", "-U", "${POSTGRES_USER:-postgres}", "-d", "${POSTGRES_DB:-appdb}" ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  postgres_mtls:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
+      POSTGRES_DB: ${POSTGRES_DB:-appdb}
+    ports:
+      - "${POSTGRES_MTLS_PORT:-5434}:5432"
+    volumes:
+      - ./config_mtls/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+      - ./config_mtls/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+      - ./certs_mtls:/etc/postgresql/certs-src:ro
+      - ./script_shared/container-entrypoint.sh:/usr/local/bin/container-entrypoint.sh:ro
+      - pgdata_mtls:/var/lib/postgresql
     entrypoint: [ "/usr/local/bin/container-entrypoint.sh" ]
     command: [ "postgres", "-c", "config_file=/etc/postgresql/postgresql.conf" ]
     healthcheck:
@@ -24,3 +47,4 @@ services:
 
 volumes:
   pgdata:
+  pgdata_mtls:

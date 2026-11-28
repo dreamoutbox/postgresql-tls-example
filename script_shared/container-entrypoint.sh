@@ -13,7 +13,7 @@ DEST_DIR="/etc/postgresql/certs"
 
 for file in ca.crt server.crt server.key; do
     if [ ! -f "${SRC_DIR}/${file}" ]; then
-        echo "ERROR: Missing TLS file ${SRC_DIR}/${file}. Run ./scripts/generate-certs.sh first." >&2
+        echo "ERROR: Missing TLS file ${SRC_DIR}/${file}. Run ./scripts/generate-certs.sh or ./scripts_mtls/generate-certs.sh first." >&2
         exit 1
     fi
 done
